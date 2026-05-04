@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GLB Model Viewer</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+  <!-- Drop zone overlay -->
+  <div id="drop-overlay">
+    <div class="drop-message">
+      <svg viewBox="0 0 64 64" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <path d="M32 8L32 40M32 8L20 20M32 8L44 20" stroke="white" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+        <path d="M12 44V52C12 53.1 12.9 54 14 54H50C51.1 54 52 53.1 52 52V44" stroke="white" stroke-width="3" stroke-linecap="round"/>
+      </svg>
+      <p>Drop your .glb / .gltf file here</p>
+    </div>
+  </div>
+
+  <!-- Top toolbar -->
+  <header id="toolbar">
+    <span class="logo">GLB Viewer</span>
+    <div class="toolbar-actions">
+      <label class="btn" for="file-input" title="Open file">
+        <svg viewBox="0 0 20 20" fill="currentColor"><path d="M2 6a2 2 0 012-2h4l2 2h6a2 2 0 012 2v6a2 2 0 01-2 2H4a2 2 0 01-2-2V6z"/></svg>
+        Open file
+        <input type="file" id="file-input" accept=".glb,.gltf" hidden />
+      </label>
+      <button id="btn-reset-camera" class="btn" title="Reset camera">Reset camera</button>
+      <button id="btn-toggle-grid" class="btn" title="Toggle grid">Grid</button>
+      <button id="btn-toggle-wireframe" class="btn" title="Toggle wireframe">Wireframe</button>
+      <button id="btn-toggle-info" class="btn" title="Toggle info panel">Info</button>
+    </div>
+  </header>
+
+  <!-- Three.js canvas -->
+  <canvas id="canvas"></canvas>
+
+  <!-- Info / debug panel -->
+  <aside id="info-panel" class="hidden">
+    <h2>Model Info</h2>
+    <table id="info-table">
+      <tbody>
+        <tr><td>File</td><td id="info-file">—</td></tr>
+        <tr><td>Format</td><td id="info-format">—</td></tr>
+        <tr><td>Meshes</td><td id="info-meshes">—</td></tr>
+        <tr><td>Vertices</td><td id="info-vertices">—</td></tr>
+        <tr><td>Triangles</td><td id="info-triangles">—</td></tr>
+        <tr><td>Materials</td><td id="info-materials">—</td></tr>
+        <tr><td>Textures</td><td id="info-textures">—</td></tr>
+        <tr><td>Animations</td><td id="info-animations">—</td></tr>
+        <tr><td>Bounding box</td><td id="info-bbox">—</td></tr>
+      </tbody>
+    </table>
+
+    <h2 style="margin-top:16px">Animations</h2>
+    <div id="anim-controls"></div>
+
+    <h2 style="margin-top:16px">Lighting</h2>
+    <div class="control-row">
+      <label>Env intensity</label>
+      <input type="range" id="env-intensity" min="0" max="4" step="0.05" value="1" />
+      <span id="env-intensity-val">1.0</span>
+    </div>
+    <div class="control-row">
+      <label>Dir light</label>
+      <input type="range" id="dir-intensity" min="0" max="5" step="0.1" value="2" />
+      <span id="dir-intensity-val">2.0</span>
+    </div>
+    <div class="control-row">
+      <label>Background</label>
+      <input type="color" id="bg-color" value="#1a1a2e" />
+    </div>
+  </aside>
+
+  <!-- Hint -->
+  <div id="hint">Drag & drop a .glb or .gltf file — or click <strong>Open file</strong></div>
+
+  <!-- Loading spinner -->
+  <div id="loading" class="hidden">
+    <div class="spinner"></div>
+    <p>Loading model…</p>
+  </div>
+
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "https://cdn.jsdelivr.net/npm/three@0.165.0/build/three.module.js",
+      "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.165.0/examples/jsm/"
+    }
+  }
+  </script>
+  <script type="module" src="main.js"></script>
+</body>
+</html>

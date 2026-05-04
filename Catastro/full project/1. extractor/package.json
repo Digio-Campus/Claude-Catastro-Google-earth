@@ -1,0 +1,12 @@
+{
+  "name": "catastro-browser",
+  "version": "1.0.0",
+  "description": "Headless browser extractor for Spanish Catastro 3D building data",
+  "main": "catastro_browser.js",
+  "scripts": {
+    "install-browsers": "playwright install chromium"
+  },
+  "dependencies": {
+    "playwright": "^1.44.0"
+  }
+}

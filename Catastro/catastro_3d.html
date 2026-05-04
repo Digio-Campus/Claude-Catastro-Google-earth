@@ -1,0 +1,747 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Catastro 3D · Extractor</title>
+<style>
+  :root {
+    --bg: #0f1419;
+    --panel: #1a1f26;
+    --border: #2a3038;
+    --text: #d4d8dd;
+    --dim: #858a91;
+    --accent: #fc9c4e;
+    --accent-dim: #a66834;
+    --ok: #74aa78;
+    --err: #d66060;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; height: 100%; background: var(--bg); color: var(--text); font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  body { display: grid; grid-template-columns: 380px 1fr; height: 100vh; }
+
+  #panel { background: var(--panel); border-right: 1px solid var(--border); padding: 20px; display: flex; flex-direction: column; gap: 14px; overflow-y: auto; }
+  h1 { font-size: 16px; font-weight: 600; margin: 0 0 4px 0; letter-spacing: 0.3px; }
+  h1 small { color: var(--dim); font-weight: normal; font-size: 11px; }
+  label { display: block; font-size: 11px; color: var(--dim); margin-bottom: 4px; text-transform: uppercase; letter-spacing: 0.5px; }
+  input[type="text"] { width: 100%; padding: 10px 12px; font-family: "SF Mono", Menlo, Consolas, monospace; font-size: 13px; background: #0a0d11; color: var(--text); border: 1px solid var(--border); border-radius: 4px; outline: none; }
+  input[type="text"]:focus { border-color: var(--accent); }
+  button { padding: 10px 14px; font-size: 13px; font-weight: 600; background: var(--accent); color: #1a0f04; border: none; border-radius: 4px; cursor: pointer; transition: background 0.15s; }
+  button:hover:not(:disabled) { background: #ffb266; }
+  button:disabled { background: var(--accent-dim); cursor: not-allowed; opacity: 0.5; }
+  button.sec { background: transparent; color: var(--text); border: 1px solid var(--border); }
+  button.sec:hover:not(:disabled) { background: var(--border); }
+
+  .row { display: flex; gap: 8px; }
+  .row > * { flex: 1; }
+
+  #status { padding: 10px 12px; background: #0a0d11; border: 1px solid var(--border); border-radius: 4px; font-size: 12px; color: var(--dim); min-height: 40px; white-space: pre-wrap; line-height: 1.5; }
+  #status.ok { color: var(--ok); }
+  #status.err { color: var(--err); border-color: var(--err); }
+
+  #info { padding: 10px 12px; background: #0a0d11; border: 1px solid var(--border); border-radius: 4px; font-size: 12px; line-height: 1.6; display: none; }
+  #info .k { color: var(--dim); }
+  #info .v { color: var(--text); font-weight: 500; }
+
+  .examples { font-size: 11px; color: var(--dim); }
+  .examples code { background: #0a0d11; padding: 1px 6px; border-radius: 3px; cursor: pointer; display: inline-block; margin: 2px 4px 2px 0; color: var(--accent); font-size: 11px; }
+  .examples code:hover { background: #1a0f04; }
+
+  hr { border: none; border-top: 1px solid var(--border); margin: 4px 0; }
+
+  #viewer { position: relative; background: #0a0d11; overflow: hidden; }
+  #canvas { width: 100%; height: 100%; display: block; }
+  #legend { position: absolute; top: 14px; right: 14px; background: rgba(26, 31, 38, 0.92); backdrop-filter: blur(8px); border: 1px solid var(--border); border-radius: 4px; padding: 10px 12px; font-size: 11px; max-height: calc(100vh - 28px); overflow-y: auto; max-width: 200px; display: none; }
+  #legend h3 { margin: 0 0 8px 0; font-size: 11px; color: var(--dim); text-transform: uppercase; letter-spacing: 0.5px; }
+  #legend .entry { display: flex; align-items: center; gap: 8px; margin-bottom: 4px; }
+  #legend .sw { width: 12px; height: 12px; border-radius: 2px; flex-shrink: 0; }
+
+  #controls { position: absolute; bottom: 14px; left: 14px; display: flex; gap: 6px; flex-wrap: wrap; max-width: calc(100% - 28px); }
+  #controls button { background: rgba(26, 31, 38, 0.92); backdrop-filter: blur(8px); border: 1px solid var(--border); color: var(--text); font-weight: normal; padding: 6px 10px; font-size: 11px; }
+  #controls button:hover:not(:disabled) { background: rgba(42, 48, 56, 0.95); }
+  #controls button.active { border-color: var(--accent); color: var(--accent); }
+
+  .loader { display: inline-block; width: 10px; height: 10px; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: spin 0.7s linear infinite; margin-right: 6px; vertical-align: middle; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  #empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; color: var(--dim); font-size: 14px; pointer-events: none; text-align: center; padding: 40px; }
+  #empty svg { margin-bottom: 16px; opacity: 0.35; }
+
+  footer { font-size: 10px; color: var(--dim); margin-top: auto; line-height: 1.5; }
+  footer a { color: var(--dim); }
+</style>
+</head>
+<body>
+
+<div id="panel">
+  <h1>Catastro 3D <small>· Extractor</small></h1>
+
+  <div>
+    <label for="refcat">Referencia Catastral</label>
+    <input id="refcat" type="text" placeholder="20 caracteres, p.ej. 4258802XH6045N0002RP" maxlength="20" spellcheck="false" autocomplete="off">
+  </div>
+
+  <div class="row">
+    <button id="btn-load">Cargar modelo</button>
+    <button id="btn-clear" class="sec">Limpiar</button>
+  </div>
+
+  <div class="examples">
+    Ejemplos:
+    <code data-ref="4258802XH6045N0002RP">4258802XH6045N0002RP</code>
+    <code data-ref="9872023VH5797S0001WX">9872023VH5797S0001WX</code>
+    <br><span style="color:var(--dim)">El segundo ejemplo es un caso sin modelo 3D, para demostrar el mensaje.</span>
+  </div>
+
+  <hr>
+
+  <div id="status">Introduce una referencia catastral y pulsa «Cargar modelo».</div>
+
+  <div id="info"></div>
+
+  <hr>
+
+  <label>Descargar</label>
+  <div class="row">
+    <button id="btn-obj" class="sec" disabled>OBJ + MTL</button>
+    <button id="btn-gltf" class="sec" disabled>glTF</button>
+  </div>
+  <div class="row">
+    <button id="btn-json" class="sec" disabled>GeoJSON</button>
+    <button id="btn-png" class="sec" disabled>Captura PNG</button>
+  </div>
+
+  <footer>
+    Datos extraídos directamente del Visor3D de la Sede Electrónica del Catastro (DGC). El modelo 3D se genera en tu navegador por extrusión de cada planta (3 m). Sin CAPTCHA, sin autenticación.
+  </footer>
+</div>
+
+<div id="viewer">
+  <canvas id="canvas"></canvas>
+  <div id="empty">
+    <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.2"><path d="M3 7l9-4 9 4v10l-9 4-9-4V7z"/><path d="M3 7l9 4 9-4M12 11v10"/></svg>
+    Esperando referencia catastral…
+  </div>
+  <div id="legend"><h3>Usos</h3><div id="legend-entries"></div></div>
+  <div id="controls">
+    <button id="ctrl-floors" class="active">Por plantas</button>
+    <button id="ctrl-solid">Sólido</button>
+    <button id="ctrl-reset" class="sec">Vista inicial</button>
+  </div>
+</div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { OBJExporter } from 'three/addons/exporters/OBJExporter.js';
+import { GLTFExporter } from 'three/addons/exporters/GLTFExporter.js';
+
+// ──────────────────────────────────────────────────────────────────────
+// Paleta de colores por uso (igual a la del Visor3D oficial)
+// ──────────────────────────────────────────────────────────────────────
+const USE_COLORS = {
+  V:    { rgb: [232,160,174], label: 'Vivienda' },
+  C:    { rgb: [232,134, 46], label: 'Comercio' },
+  O:    { rgb: [ 74,170,120], label: 'Oficinas' },
+  I:    { rgb: [142,170,200], label: 'Industrial' },
+  G:    { rgb: [212,170,  0], label: 'Hotel' },
+  E:    { rgb: [122,184,212], label: 'Enseñanza' },
+  K:    { rgb: [120,200,120], label: 'Deportivo' },
+  P:    { rgb: [192,144,106], label: 'Público' },
+  R:    { rgb: [170, 96,204], label: 'Religioso' },
+  T:    { rgb: [238, 85,153], label: 'Espectáculos' },
+  A:    { rgb: [144,144,144], label: 'Almacén' },
+  J:    { rgb: [150,200, 64], label: 'Agrario' },
+  COM:  { rgb: [200,200,200], label: 'Común' },
+  COMUN:{ rgb: [200,200,200], label: 'Común' },
+  PTO:  { rgb: [232,232,232], label: 'Patio' },
+  TZA:  { rgb: [216,204,136], label: 'Terraza' },
+  AAP:  { rgb: [160,160,184], label: 'Aparcamiento' },
+  AAL:  { rgb: [152,152,152], label: 'Almacén' },
+  CCE:  { rgb: [255,200,  0], label: 'Local comercial' },
+  CCR:  { rgb: [220,150, 30], label: 'Local' },
+};
+
+function colorForUse(uso) {
+  if (!uso) return { rgb: [180,180,180], label: uso || 'desconocido' };
+  const u = uso.toUpperCase().split('.')[0];
+  return USE_COLORS[u] || USE_COLORS[u.slice(0,3)] || USE_COLORS[u.slice(0,1)] || { rgb: [180,180,180], label: uso };
+}
+
+// ──────────────────────────────────────────────────────────────────────
+// DOM
+// ──────────────────────────────────────────────────────────────────────
+const $ = s => document.querySelector(s);
+const refcatInput = $('#refcat');
+const statusEl    = $('#status');
+const infoEl      = $('#info');
+const legendEl    = $('#legend');
+const legendEntr  = $('#legend-entries');
+const emptyEl     = $('#empty');
+const canvas      = $('#canvas');
+
+const btnLoad  = $('#btn-load');
+const btnClear = $('#btn-clear');
+const btnObj   = $('#btn-obj');
+const btnGltf  = $('#btn-gltf');
+const btnJson  = $('#btn-json');
+const btnPng   = $('#btn-png');
+
+document.querySelectorAll('.examples code').forEach(c => {
+  c.addEventListener('click', () => { refcatInput.value = c.dataset.ref; });
+});
+
+function setStatus(msg, kind = '') {
+  statusEl.textContent = msg;
+  statusEl.className = kind;
+}
+function setStatusHTML(html, kind = '') {
+  statusEl.innerHTML = html;
+  statusEl.className = kind;
+}
+
+// ──────────────────────────────────────────────────────────────────────
+// Three.js
+// ──────────────────────────────────────────────────────────────────────
+const scene    = new THREE.Scene();
+scene.background = new THREE.Color(0x0a0d11);
+const camera   = new THREE.PerspectiveCamera(55, 1, 0.1, 2000);
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true;
+
+scene.add(new THREE.AmbientLight(0xffffff, 0.55));
+const dl = new THREE.DirectionalLight(0xffffff, 0.75);
+dl.position.set(40, 60, 30);
+scene.add(dl);
+
+// Grid
+const grid = new THREE.GridHelper(80, 40, 0x2a3038, 0x1a1f26);
+grid.position.y = -0.01;
+scene.add(grid);
+
+let buildingGroup = null;      // grupo Three.js con el edificio actual
+let currentGeojson = null;     // datos originales para descarga
+let viewMode = 'floors';       // 'floors' | 'solid'
+let initialCameraPos = null;
+
+function resize() {
+  const r = canvas.getBoundingClientRect();
+  camera.aspect = r.width / r.height;
+  camera.updateProjectionMatrix();
+  renderer.setSize(r.width, r.height, false);
+}
+window.addEventListener('resize', resize);
+
+(function loop() {
+  requestAnimationFrame(loop);
+  controls.update();
+  renderer.render(scene, camera);
+})();
+resize();
+
+// ──────────────────────────────────────────────────────────────────────
+// Extracción desde la Sede del Catastro (sin CAPTCHA)
+// ──────────────────────────────────────────────────────────────────────
+//
+// Técnica: el Visor3D carga el edificio objetivo directamente en una
+// variable JavaScript `edificio3D_geojson` dentro del HTML de la página.
+// El CAPTCHA protege SÓLO el botón "Exportar modelo", no la visualización.
+// Descargamos el HTML, extraemos el JSON incrustado con una regex, y listo.
+//
+// CORS: la Sede del Catastro NO manda cabecera Access-Control-Allow-Origin,
+// así que desde file:// o localhost el fetch directo falla. Usamos un
+// proxy CORS público (AllOrigins) como puente — solo para tráfico
+// anónimo público que ya se serviría a cualquiera que visite la web.
+// ──────────────────────────────────────────────────────────────────────
+
+const CATASTRO_URL = refcat =>
+  `https://www1.sedecatastro.gob.es/Cartografia/FXCC/Visor3D.aspx?refcat=${encodeURIComponent(refcat)}&final=`;
+
+const PROXIES = [
+  url => `https://cors.eu.org/${url}`,
+  url => `https://corsproxy.io/?${encodeURIComponent(url)}`,
+  url => `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`,
+];
+
+async function fetchVisor3DHtml(refcat) {
+  const target = CATASTRO_URL(refcat);
+  let lastErr;
+  for (const build of PROXIES) {
+    try {
+      const r = await fetch(build(target), { cache: 'no-store' });
+      if (!r.ok) { lastErr = new Error(`HTTP ${r.status}`); continue; }
+      const html = await r.text();
+      if (html && html.length > 2000) return html;
+      lastErr = new Error('Respuesta vacía');
+    } catch (e) { lastErr = e; }
+  }
+  throw lastErr || new Error('No se pudo descargar la página');
+}
+
+// Try each proxy for an arbitrary URL (used for getBuildings, INSPIRE WFS, etc.)
+async function fetchViaProxy(url) {
+  let lastErr;
+  for (const build of PROXIES) {
+    try {
+      const r = await fetch(build(url), { cache: 'no-store' });
+      if (!r.ok) { lastErr = new Error(`HTTP ${r.status}`); continue; }
+      return await r.text();
+    } catch (e) { lastErr = e; }
+  }
+  throw lastErr || new Error('Proxy error');
+}
+
+// ──────────────────────────────────────────────────────────────────────
+// Conversiones de proyección (sin dependencias externas)
+// ──────────────────────────────────────────────────────────────────────
+function utmToLonLat(e, n, zoneCode) {
+  // ETRS89/WGS84 UTM inverse. zoneCode like "25830" → zone 30
+  const zoneNum = parseInt(String(zoneCode).slice(-2));
+  const a = 6378137.0, k0 = 0.9996, e2 = 0.00669437999014;
+  const ep2 = e2 / (1 - e2);
+  const lon0 = (zoneNum * 6 - 183) * Math.PI / 180;
+  const x = e - 500000;
+  const M = n / k0;
+  const mu = M / (a * (1 - e2/4 - 3*e2*e2/64 - 5*e2*e2*e2/256));
+  const e1 = (1 - Math.sqrt(1-e2)) / (1 + Math.sqrt(1-e2));
+  const phi1 = mu + (3*e1/2 - 27*e1**3/32)*Math.sin(2*mu) + (21*e1**2/16 - 55*e1**4/32)*Math.sin(4*mu);
+  const sphi = Math.sin(phi1), cphi = Math.cos(phi1), tphi = Math.tan(phi1);
+  const N1 = a / Math.sqrt(1 - e2 * sphi*sphi);
+  const T1 = tphi*tphi;
+  const C1 = ep2 * cphi*cphi;
+  const R1 = a*(1-e2) / Math.pow(1 - e2*sphi*sphi, 1.5);
+  const D = x / (N1*k0);
+  const lat = phi1 - (N1*tphi/R1) * (D*D/2 - (5+3*T1+10*C1-4*C1*C1-9*ep2)*D**4/24 + (61+90*T1+298*C1+45*T1*T1-252*ep2-3*C1*C1)*D**6/720);
+  const lon = lon0 + (D - (1+2*T1+C1)*D**3/6 + (5-2*C1+28*T1-3*C1*C1+8*ep2+24*T1*T1)*D**5/120) / cphi;
+  return [lon*180/Math.PI, lat*180/Math.PI];
+}
+function lonLatTo3857(lon, lat) {
+  const r = 6378137;
+  return [lon * Math.PI / 180 * r, Math.log(Math.tan((90+lat)*Math.PI/360)) * r];
+}
+function mercator3857ToLonLat(x, y) {
+  const r = 6378137;
+  return [x * 180 / Math.PI / r, (2 * Math.atan(Math.exp(y/r)) - Math.PI/2) * 180 / Math.PI];
+}
+
+// ──────────────────────────────────────────────────────────────────────
+// Fallback LOD1: cuando el Catastro no tiene modelo detallado por plantas,
+// intenta el mismo camino que el Visor3D oficial: descargar la huella 2D
+// del edificio desde el endpoint interno (cuyo token CAPTCHA viene ya en el
+// HTML que acabamos de scrapear) y extrudir por número de plantas.
+// ──────────────────────────────────────────────────────────────────────
+async function buildLod1Fallback(html, refcat) {
+  // 1. Extraer URL autenticada y centro de parcela del HTML del Visor3D
+  const mUrl  = html.match(/UrlBuildings\s*=\s*['"]([^'"]+)['"]/);
+  const mCtr  = html.match(/getCenterParcel[^}]*return\s*\[([^\]]+)\]/);
+  const mZone = html.match(/UTM_zone\s*=\s*['"](\d+)['"]/);
+  if (!mUrl)  throw new Error('No se encontró UrlBuildings en la página');
+  if (!mCtr || !mZone) throw new Error('No se encontró el centro de parcela');
+
+  const [cxUtm, cyUtm] = mCtr[1].split(',').map(s => parseFloat(s.trim()));
+  const utmZone = mZone[1];
+  const [lon, lat] = utmToLonLat(cxUtm, cyUtm, utmZone);
+  const [mx, my]   = lonLatTo3857(lon, lat);
+
+  // 2. Llamar al endpoint getBuildings con una BBOX razonable alrededor de la parcela
+  const buffer = 30; // metros
+  const bbox = [mx-buffer, my-buffer, mx+buffer, my+buffer];
+  const buildingsUrl = `https://www1.sedecatastro.gob.es/Cartografia/FXCC/${mUrl[1]}&SRSNAME=EPSG::3857&BBOX=${bbox.join(',')}`;
+  const gml = await fetchViaProxy(buildingsUrl);
+
+  // 3. Parsear GML y filtrar a la referencia objetivo
+  const doc = new DOMParser().parseFromString(gml, 'application/xml');
+  const parts = doc.getElementsByTagName('bu-ext2d:BuildingPart');
+  if (!parts.length) throw new Error('El endpoint getBuildings no devolvió geometría');
+
+  const targetPrefix = refcat.slice(0, 14);
+  const features = [];
+  let anyTarget = false;
+
+  for (const part of parts) {
+    const localId = part.getElementsByTagName('base:localId')[0]?.textContent || '';
+    const isTarget = localId.startsWith(targetPrefix);
+    if (!isTarget) continue;  // solo el edificio objetivo
+    anyTarget = true;
+
+    const above = parseInt(part.getElementsByTagName('bu-ext2d:numberOfFloorsAboveGround')[0]?.textContent || '1', 10) || 1;
+    const below = parseInt(part.getElementsByTagName('bu-ext2d:numberOfFloorsBelowGround')[0]?.textContent || '0', 10) || 0;
+    const posListEl = part.getElementsByTagName('gml:posList')[0];
+    if (!posListEl) continue;
+    const nums = posListEl.textContent.trim().split(/\s+/).map(Number);
+
+    // Convertir 3857 → lon/lat para encajar con el pipeline existente
+    const ring = [];
+    for (let i = 0; i < nums.length; i += 2) {
+      const [ln, la] = mercator3857ToLonLat(nums[i], nums[i+1]);
+      ring.push([ln, la]);
+    }
+
+    // Una feature por planta, para encajar con el renderer existente (extrude=3m por planta)
+    for (let f = -below; f < above; f++) {
+      features.push({
+        type: 'Feature',
+        geometry: { type: 'Polygon', coordinates: [ring] },
+        properties: {
+          Planta: f,
+          NomPlanta: f < 0 ? `SÓTANO ${f}` : (f === 0 ? 'PLANTA 00 (LOD1)' : `PLANTA ${String(f).padStart(2,'0')}`),
+          Uso: 'EDIFICIO',
+          Descripcion: 'Edificio (huella LOD1)',
+          Superficie: 0,
+        }
+      });
+    }
+  }
+
+  if (!anyTarget) throw new Error('El endpoint getBuildings no devolvió BuildingParts para la referencia objetivo');
+
+  // 4. Calcular bbox lon/lat del resultado
+  let minLon=Infinity, minLat=Infinity, maxLon=-Infinity, maxLat=-Infinity;
+  for (const f of features) {
+    for (const [ln, la] of f.geometry.coordinates[0]) {
+      if (ln<minLon) minLon=ln; if (la<minLat) minLat=la;
+      if (ln>maxLon) maxLon=ln; if (la>maxLat) maxLat=la;
+    }
+  }
+
+  // 5. Sintetizar la misma estructura que edificio3D_geojson tendría
+  return {
+    type: 'FeatureCollection',
+    localizacion: { ReferenciaCatastral: refcat },
+    bbox: [minLon, minLat, maxLon, maxLat],
+    features,
+    __lod1: true,
+  };
+}
+
+function extractGeojson(html) {
+  // La página define: var edificio3D_geojson = { ... };
+  // Extraemos el bloque JSON recorriendo llaves hasta balancearlas.
+  const key = 'edificio3D_geojson';
+  const idx = html.indexOf(key);
+  if (idx < 0) throw new Error('No se encontró edificio3D_geojson en la página. ¿Referencia catastral válida?');
+  const eq = html.indexOf('=', idx);
+  const start = html.indexOf('{', eq);
+  if (start < 0) throw new Error('No se encontró el inicio del JSON');
+
+  let depth = 0, inStr = false, esc = false;
+  for (let i = start; i < html.length; i++) {
+    const c = html[i];
+    if (inStr) {
+      if (esc) esc = false;
+      else if (c === '\\') esc = true;
+      else if (c === '"') inStr = false;
+    } else {
+      if (c === '"') inStr = true;
+      else if (c === '{') depth++;
+      else if (c === '}') {
+        depth--;
+        if (depth === 0) {
+          const jsonStr = html.substring(start, i + 1);
+          const geojson = JSON.parse(jsonStr);
+          // El Catastro marca "sin modelo" poniendo bbox y features a null
+          const hasFeatures = !!(geojson && geojson.features && Array.isArray(geojson.features) && geojson.features.length > 0 && geojson.bbox);
+          return { geojson, hasFeatures };
+        }
+      }
+    }
+  }
+  throw new Error('JSON mal formado en la página');
+}
+
+// ──────────────────────────────────────────────────────────────────────
+// Construcción del modelo 3D
+// ──────────────────────────────────────────────────────────────────────
+function buildMesh(geojson) {
+  const group = new THREE.Group();
+  group.name = geojson.localizacion?.ReferenciaCatastral || 'building';
+
+  // Centro en lat/lon
+  const bb = geojson.bbox;
+  const cx = (bb[0] + bb[2]) / 2;
+  const cy = (bb[1] + bb[3]) / 2;
+  const cosLat = Math.cos(cy * Math.PI / 180);
+  const lonToM = 111319 * cosLat;
+  const latToM = 110574;
+  const extrusion = 3; // metros por planta
+
+  const usesSeen = new Map(); // key → {rgb, label, count}
+
+  for (const feat of geojson.features) {
+    const p = feat.properties || {};
+    const floor = p.Planta ?? 0;
+    const uso   = p.Uso || '';
+    const c     = colorForUse(uso);
+
+    const key = uso.toUpperCase().split('.')[0];
+    if (!usesSeen.has(key)) usesSeen.set(key, { ...c, uso: key, count: 1 });
+    else usesSeen.get(key).count++;
+
+    const rings = feat.geometry?.coordinates || [];
+    if (!rings.length) continue;
+
+    // Shape con posibles agujeros (huecos de escalera, etc.)
+    const shapePts = rings[0].map(([lo, la]) => new THREE.Vector2((lo - cx) * lonToM, (la - cy) * latToM));
+    const shape = new THREE.Shape(shapePts);
+    for (let h = 1; h < rings.length; h++) {
+      const hole = new THREE.Path(rings[h].map(([lo, la]) => new THREE.Vector2((lo - cx) * lonToM, (la - cy) * latToM)));
+      shape.holes.push(hole);
+    }
+
+    const geom = new THREE.ExtrudeGeometry(shape, { depth: extrusion, bevelEnabled: false });
+    // ExtrudeGeometry extrude en +Z; rotamos para que Y sea vertical
+    geom.rotateX(-Math.PI / 2);
+    geom.translate(0, floor * extrusion, 0);
+
+    const color = new THREE.Color(c.rgb[0] / 255, c.rgb[1] / 255, c.rgb[2] / 255);
+    const mat = new THREE.MeshLambertMaterial({ color, transparent: false });
+    const mesh = new THREE.Mesh(geom, mat);
+    mesh.userData = { planta: floor, nombre: p.NomPlanta, uso, descripcion: p.Descripcion, superficie: p.Superficie };
+    mesh.name = `${p.NomPlanta || ''} ${uso}`.trim();
+
+    // Aristas
+    const edges = new THREE.EdgesGeometry(geom);
+    const lines = new THREE.LineSegments(edges, new THREE.LineBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.4 }));
+    mesh.add(lines);
+
+    group.add(mesh);
+  }
+
+  return { group, usesSeen };
+}
+
+function fitCameraToGroup(group) {
+  const box = new THREE.Box3().setFromObject(group);
+  const size = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+
+  const maxDim = Math.max(size.x, size.y, size.z);
+  const dist = maxDim * 1.8;
+
+  camera.position.set(center.x + dist, center.y + dist * 0.7, center.z + dist);
+  controls.target.copy(center);
+  controls.update();
+
+  initialCameraPos = { pos: camera.position.clone(), target: center.clone() };
+}
+
+function showLegend(usesSeen) {
+  legendEntr.innerHTML = '';
+  const sorted = [...usesSeen.values()].sort((a,b) => b.count - a.count);
+  for (const u of sorted) {
+    const row = document.createElement('div');
+    row.className = 'entry';
+    row.innerHTML = `<div class="sw" style="background:rgb(${u.rgb.join(',')})"></div><div>${u.label} <span style="color:var(--dim)">(${u.count})</span></div>`;
+    legendEntr.appendChild(row);
+  }
+  legendEl.style.display = 'block';
+}
+
+function applyViewMode() {
+  if (!buildingGroup) return;
+  buildingGroup.traverse(o => {
+    if (o.isMesh) {
+      if (viewMode === 'solid') {
+        o.material.color.setRGB(0.85, 0.7, 0.5);
+      } else {
+        const c = colorForUse(o.userData.uso);
+        o.material.color.setRGB(c.rgb[0]/255, c.rgb[1]/255, c.rgb[2]/255);
+      }
+    }
+  });
+}
+
+// ──────────────────────────────────────────────────────────────────────
+// Eventos
+// ──────────────────────────────────────────────────────────────────────
+btnLoad.addEventListener('click', async () => {
+  const refcat = refcatInput.value.trim().toUpperCase();
+  if (!/^[0-9A-Z]{14,20}$/.test(refcat)) {
+    setStatus('Referencia catastral no válida. Deben ser 14 o 20 caracteres alfanuméricos.', 'err');
+    return;
+  }
+
+  btnLoad.disabled = true;
+  btnClear.disabled = true;
+  [btnObj, btnGltf, btnJson, btnPng].forEach(b => b.disabled = true);
+  infoEl.style.display = 'none';
+  legendEl.style.display = 'none';
+
+  setStatusHTML(`<span class="loader"></span>Descargando página del Catastro…`);
+  try {
+    const html = await fetchVisor3DHtml(refcat);
+
+    setStatusHTML(`<span class="loader"></span>Extrayendo geometría 3D del HTML…`);
+    let { geojson, hasFeatures } = extractGeojson(html);
+    let isLod1 = false;
+
+    if (!hasFeatures || !geojson.features?.length) {
+      // No hay modelo detallado por plantas. Intentar modelo LOD1 (huella 2D + nº plantas)
+      setStatusHTML(`<span class="loader"></span>Sin modelo detallado. Generando LOD1 por huella…`);
+      try {
+        geojson = await buildLod1Fallback(html, refcat);
+        isLod1 = true;
+      } catch (e) {
+        const loc = (geojson && geojson.localizacion) || {};
+        const addr = loc.Direccion1 ? ` (${loc.Direccion1} · ${loc.Direccion2 || ''})` : '';
+        throw new Error(`El Catastro no dispone de modelo 3D para esta referencia${addr}. ${e.message}`);
+      }
+    }
+
+    setStatusHTML(`<span class="loader"></span>Construyendo modelo 3D…`);
+    // Dar un respiro al render
+    await new Promise(r => setTimeout(r, 30));
+
+    if (buildingGroup) {
+      scene.remove(buildingGroup);
+      buildingGroup.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); }});
+    }
+    const { group, usesSeen } = buildMesh(geojson);
+    buildingGroup = group;
+    currentGeojson = geojson;
+    scene.add(group);
+    fitCameraToGroup(group);
+    showLegend(usesSeen);
+    applyViewMode();
+
+    emptyEl.style.display = 'none';
+
+    // Info
+    const loc = geojson.localizacion || {};
+    const floors = [...new Set(geojson.features.map(f => f.properties.Planta))].sort((a,b)=>a-b);
+    const totalArea = geojson.features.reduce((s,f)=> s + (f.properties.Superficie||0), 0);
+    infoEl.innerHTML = `
+      <div><span class="k">Dirección:</span> <span class="v">${loc.Direccion1 || '—'}</span></div>
+      <div><span class="k">Municipio:</span> <span class="v">${loc.Direccion2 || '—'}</span></div>
+      <div><span class="k">Referencia:</span> <span class="v">${loc.ReferenciaCatastral || refcat}</span></div>
+      <div><span class="k">Habitaciones:</span> <span class="v">${geojson.features.length}</span></div>
+      <div><span class="k">Plantas:</span> <span class="v">${floors.length} (${floors[0]} a ${floors[floors.length-1]})</span></div>
+      <div><span class="k">Superficie total:</span> <span class="v">${totalArea.toLocaleString('es-ES')} m²</span></div>
+    `;
+    infoEl.style.display = 'block';
+
+    setStatus(
+      isLod1
+        ? `✓ Modelo LOD1 (huella por plantas) cargado. El Catastro no tiene desglose de locales para esta referencia, así que se ha extruido la huella 2D · ${geojson.features.length} bloques.`
+        : `✓ Modelo detallado cargado: ${geojson.features.length} habitaciones en ${floors.length} plantas.`,
+      'ok'
+    );
+    [btnObj, btnGltf, btnJson, btnPng].forEach(b => b.disabled = false);
+  } catch (e) {
+    console.error(e);
+    setStatus(`✗ Error: ${e.message}\n\nSi el problema es CORS, prueba a abrir este HTML desde un servidor local (python3 -m http.server) o usa un proxy propio.`, 'err');
+  } finally {
+    btnLoad.disabled = false;
+    btnClear.disabled = false;
+  }
+});
+
+btnClear.addEventListener('click', () => {
+  if (buildingGroup) {
+    scene.remove(buildingGroup);
+    buildingGroup.traverse(o => { if (o.isMesh) { o.geometry.dispose(); o.material.dispose(); }});
+    buildingGroup = null;
+  }
+  currentGeojson = null;
+  refcatInput.value = '';
+  emptyEl.style.display = 'flex';
+  infoEl.style.display = 'none';
+  legendEl.style.display = 'none';
+  setStatus('Introduce una referencia catastral y pulsa «Cargar modelo».');
+  [btnObj, btnGltf, btnJson, btnPng].forEach(b => b.disabled = true);
+});
+
+// Descargas
+function download(filename, blob) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 500);
+}
+
+btnObj.addEventListener('click', () => {
+  if (!buildingGroup) return;
+  const exporter = new OBJExporter();
+  const refcat = currentGeojson.localizacion.ReferenciaCatastral.slice(0,14);
+  const objText = exporter.parse(buildingGroup);
+
+  // MTL simple
+  const mats = new Map();
+  buildingGroup.traverse(o => {
+    if (o.isMesh) {
+      const k = o.userData.uso?.toUpperCase().split('.')[0] || 'default';
+      if (!mats.has(k)) mats.set(k, o.material.color);
+    }
+  });
+  let mtl = `# Catastro 3D · MTL\n\n`;
+  for (const [k, col] of mats) {
+    mtl += `newmtl mat_${k}\nKd ${col.r.toFixed(4)} ${col.g.toFixed(4)} ${col.b.toFixed(4)}\nKa ${(col.r*0.15).toFixed(4)} ${(col.g*0.15).toFixed(4)} ${(col.b*0.15).toFixed(4)}\nKs 0.05 0.05 0.05\nNs 10\n\n`;
+  }
+  const objWithMtl = `mtllib ${refcat}.mtl\n${objText}`;
+  download(`${refcat}.obj`, new Blob([objWithMtl], { type: 'text/plain' }));
+  download(`${refcat}.mtl`, new Blob([mtl], { type: 'text/plain' }));
+});
+
+btnGltf.addEventListener('click', () => {
+  if (!buildingGroup) return;
+  const refcat = currentGeojson.localizacion.ReferenciaCatastral.slice(0,14);
+  new GLTFExporter().parse(
+    buildingGroup,
+    (gltf) => {
+      const str = JSON.stringify(gltf, null, 2);
+      download(`${refcat}.gltf`, new Blob([str], { type: 'application/json' }));
+    },
+    (err) => setStatus('Error al exportar glTF: ' + err.message, 'err'),
+    { binary: false }
+  );
+});
+
+btnJson.addEventListener('click', () => {
+  if (!currentGeojson) return;
+  const refcat = currentGeojson.localizacion.ReferenciaCatastral.slice(0,14);
+  download(`${refcat}.geojson`, new Blob([JSON.stringify(currentGeojson, null, 2)], { type: 'application/json' }));
+});
+
+btnPng.addEventListener('click', () => {
+  const refcat = currentGeojson?.localizacion?.ReferenciaCatastral?.slice(0,14) || 'catastro';
+  renderer.render(scene, camera);
+  canvas.toBlob(blob => download(`${refcat}.png`, blob));
+});
+
+// Controles de vista
+$('#ctrl-floors').addEventListener('click', () => {
+  viewMode = 'floors';
+  $('#ctrl-floors').classList.add('active');
+  $('#ctrl-solid').classList.remove('active');
+  applyViewMode();
+});
+$('#ctrl-solid').addEventListener('click', () => {
+  viewMode = 'solid';
+  $('#ctrl-solid').classList.add('active');
+  $('#ctrl-floors').classList.remove('active');
+  applyViewMode();
+});
+$('#ctrl-reset').addEventListener('click', () => {
+  if (!initialCameraPos) return;
+  camera.position.copy(initialCameraPos.pos);
+  controls.target.copy(initialCameraPos.target);
+  controls.update();
+});
+
+refcatInput.addEventListener('keydown', e => {
+  if (e.key === 'Enter') btnLoad.click();
+});
+</script>
+</body>
+</html>
